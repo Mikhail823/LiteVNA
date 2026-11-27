@@ -4,7 +4,6 @@ import com.fazecast.jSerialComm.SerialPort;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -51,10 +50,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
 
-import static javafx.collections.FXCollections.*;
-
 public class App extends Application {
 
+    private static final int[] POINTS = {51, 101, 201, 401};
 
     /** Справочник коэффициентов укорочения типовых кабелей. */
     private static final Map<String, Double> CABLES = new LinkedHashMap<>();
@@ -78,13 +76,12 @@ public class App extends Application {
 
     private ComboBox<String> cbPort;
     private Button btnConnect;
-    private TextField tfStart, tfStop, tfVf;
+    private TextField tfStart, tfStop, tfVf, tfLen;
     private CheckBox cbBinary;
-    private ComboBox<Integer> cbPoints =
-            new ComboBox<>(FXCollections.observableArrayList(51, 101, 201, 401));
+    private ComboBox<Integer> cbPoints;
     private ComboBox<String> cbBandwidth, cbPower, cbCable;
     private ToggleButton btnCont;
-    private Label lblMarker, lblLoad, lblTdr;
+    private Label lblMarker, lblLoad, lblTdr, lblSummary;
     private TextArea logArea;
     private SmithChart smith;
     private final XYChart.Series<Number, Number> swrSeries = new XYChart.Series<>();
@@ -93,7 +90,6 @@ public class App extends Application {
     private final XYChart.Data<Number, Number> markerSwr = new XYChart.Data<>(0, 0);
     private final XYChart.Data<Number, Number> markerS21 = new XYChart.Data<>(0, 0);
     private NumberAxis swrX, swrY, s21X, s21Y, tdrX, tdrY;
-
 
     public static void main(String[] args) {
         launch(args);
@@ -118,10 +114,11 @@ public class App extends Application {
         tfStop = new TextField("200");
         tfStart.setPrefWidth(80);
         tfStop.setPrefWidth(80);
+        cbPoints = new ComboBox<>(FXCollections.observableArrayList(51, 101, 201, 401));
         cbPoints.getSelectionModel().select(Integer.valueOf(101));
-        cbBandwidth = new ComboBox<>(observableArrayList("0 (быстро)", "1", "2", "3", "4 (точно)"));
+        cbBandwidth = new ComboBox<>(FXCollections.observableArrayList("0 (быстро)", "1", "2", "3", "4 (точно)"));
         cbBandwidth.getSelectionModel().select(1);
-        cbPower = new ComboBox<>(observableArrayList("LO", "HI"));
+        cbPower = new ComboBox<>(FXCollections.observableArrayList("LO", "HI"));
         cbPower.getSelectionModel().select(0);
         cbBinary = new CheckBox("Бинарный протокол");
         cbBinary.setSelected(true);
@@ -151,7 +148,12 @@ public class App extends Application {
         lblLoad = new Label("");
         lblLoad.setFont(Font.font("Monospaced", 13));
         lblLoad.setTextFill(Color.web("#ffd24d"));
-        lblLoad.setPadding(new Insets(0, 10, 4, 10));
+        lblLoad.setPadding(new Insets(0, 10, 0, 10));
+        lblSummary = new Label("");
+        lblSummary.setFont(Font.font("Monospaced", 12));
+        lblSummary.setTextFill(Color.web("#7fe0a0"));
+        lblSummary.setPadding(new Insets(0, 10, 4, 10));
+        lblSummary.setWrapText(true);
 
         // ---------- графики ----------
         swrX = new NumberAxis("Частота, МГц", 1, 200, 10);
@@ -178,7 +180,7 @@ public class App extends Application {
         smith = new SmithChart(430);
 
         // ---------- TDR ----------
-        cbCable = new ComboBox<>(observableArrayList(CABLES.keySet()));
+        cbCable = new ComboBox<>(FXCollections.observableArrayList(CABLES.keySet()));
         cbCable.getItems().add("Свой коэффициент…");
         cbCable.setPrefWidth(320);
         cbCable.getSelectionModel().selectFirst();
@@ -186,6 +188,7 @@ public class App extends Application {
             String sel = cbCable.getValue();
             Double vf = CABLES.get(sel);
             if (vf != null) {
+                tfLen.setText(""); // выбрали кабель из списка — длина больше не нужна
                 tfVf.setText(String.valueOf(vf));
                 if (last != null) updateTdr(last);
             }
@@ -193,6 +196,9 @@ public class App extends Application {
 
         tfVf = new TextField("0.66");
         tfVf.setPrefWidth(60);
+        tfLen = new TextField();
+        tfLen.setPrefWidth(70);
+        tfLen.setPromptText("напр. 5.0");
         Button btnTdr = button("Пересчитать", e -> {
             if (last != null) updateTdr(last);
         });
@@ -215,12 +221,13 @@ public class App extends Application {
                 new Tab("КСВ (S11)", swrChart),
                 new Tab("S21", s21Chart),
                 new Tab("Смит", smith),
-                new Tab("TDR", new VBox(10,
-                        new HBox(10,
+                new Tab("TDR", new VBox(8,
+                        new HBox(8,
                                 new Label("Кабель:"), cbCable,
-                                new Label("VF:"), tfVf, btnTdr),
-                        new HBox(10, btnSaveProfile, btnLoadProfile,
-                                new Label("Профиль хранит диапазон, VF и S11 — можно сравнить замеры")),
+                                new Label("VF:"), tfVf,
+                                new Label("или длина кабеля, м:"), tfLen, btnTdr),
+                        new HBox(8, btnSaveProfile, btnLoadProfile,
+                                new Label("Если указана длина — VF определяется автоматически")),
                         lblTdr,
                         tdrChart)));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
@@ -258,12 +265,12 @@ public class App extends Application {
         MenuBar menu = new MenuBar(mFile, mDevice);
 
         BorderPane root = new BorderPane();
-        root.setTop(new VBox(menu, top, lblMarker, lblLoad));
+        root.setTop(new VBox(menu, top, lblMarker, lblLoad, lblSummary));
         root.setCenter(tabs);
         root.setBottom(logArea);
 
         refreshPorts();
-        stage.setScene(new Scene(root, 1280, 880));
+        stage.setScene(new Scene(root, 1280, 900));
         stage.setOnCloseRequest(e -> {
             continuous = false;
             vna.close();
@@ -502,7 +509,9 @@ public class App extends Application {
         smith.draw(d.list, markerFreq == null ? Double.NaN : markerFreq);
         updateTdr(d);
 
-        // ---------- подпись: маркер + тип нагрузки ----------
+        // ---------- подписи ----------
+        lblSummary.setText(rangeSummary(d));
+
         Point best = d.best();
         Point target = markerFreq != null ? nearest(d, markerFreq) : best;
         if (target != null) {
@@ -516,6 +525,66 @@ public class App extends Application {
             lblMarker.setText("Нет достоверных данных S11");
             lblLoad.setText("");
         }
+    }
+
+    /**
+     * Сводка S11/S21 по выбранному диапазону: минимум и максимум КСВ,
+     * полоса КСВ ≤ 2 (самый широкий непрерывный участок), средний КСВ,
+     * худшее затухание S21.
+     */
+    private String rangeSummary(SweepData d) {
+        double minSwr = Double.NaN, maxSwr = Double.NaN, sum = 0;
+        int cnt = 0;
+        Point minP = null;
+        Point worstS21 = null;
+
+        for (Point p : d.list) {
+            double s = p.swr();
+            if (!Double.isNaN(s)) {
+                cnt++;
+                sum += s;
+                if (Double.isNaN(maxSwr) || s > maxSwr) maxSwr = s;
+                if (Double.isNaN(minSwr) || s < minSwr) { minSwr = s; minP = p; }
+            }
+            double db = p.s21db();
+            if (!Double.isNaN(db) && (worstS21 == null || db < worstS21.s21db()))
+                worstS21 = p;
+        }
+        if (cnt == 0) return "Сводка: нет достоверных данных S11 в диапазоне";
+
+        // самый широкий непрерывный участок с КСВ <= 2
+        double bandLo = Double.NaN, bandHi = Double.NaN;
+        double curLo = Double.NaN, curHi = Double.NaN;
+        for (Point p : d.list) {
+            double s = p.swr();
+            boolean ok = !Double.isNaN(s) && s <= 2;
+            if (ok) {
+                if (Double.isNaN(curLo)) curLo = p.freqHz;
+                curHi = p.freqHz;
+            } else if (!Double.isNaN(curLo)) {
+                if (Double.isNaN(bandLo) || curHi - curLo > bandHi - bandLo) {
+                    bandLo = curLo; bandHi = curHi;
+                }
+                curLo = Double.NaN;
+            }
+        }
+        if (!Double.isNaN(curLo) && (Double.isNaN(bandLo) || curHi - curLo > bandHi - bandLo)) {
+            bandLo = curLo; bandHi = curHi;
+        }
+
+        StringBuilder sb = new StringBuilder("Сводка по диапазону: ");
+        sb.append(String.format(Locale.US,
+                "мин. КСВ %.2f на %.3f МГц | макс. КСВ %.2f | средний КСВ %.2f",
+                minSwr, minP.freqHz / 1e6, maxSwr, sum / cnt));
+        if (!Double.isNaN(bandLo))
+            sb.append(String.format(Locale.US, " | полоса КСВ≤2: %.3f–%.3f МГц (%.0f кГц)",
+                    bandLo / 1e6, bandHi / 1e6, (bandHi - bandLo) / 1e3));
+        else
+            sb.append(" | полосы КСВ≤2 нет");
+        if (worstS21 != null)
+            sb.append(String.format(Locale.US, " | S21: %.1f дБ на %.3f МГц",
+                    worstS21.s21db(), worstS21.freqHz / 1e6));
+        return sb.toString();
     }
 
     private void addMarker(XYChart.Series<Number, Number> series, XYChart.Data<Number, Number> data,
@@ -537,14 +606,40 @@ public class App extends Application {
     // ================= TDR =================
 
     private void updateTdr(SweepData d) {
+        // --- шаг 1: определяем VF ---
         double vf;
-        try {
-            vf = Double.parseDouble(tfVf.getText().replace(',', '.').trim());
-            if (vf <= 0 || vf > 1) throw new NumberFormatException();
-        } catch (NumberFormatException e) {
-            lblTdr.setText("Коэффициент укорочения: число от 0 до 1");
-            return;
+        String vfNote;
+        Double len = parseLen();
+        if (len != null) {
+            // Сначала электрическая длина при VF = 1 (скорость света),
+            // затем VF = физическая длина / электрическая длина.
+            TdrEngine.Result r1 = TdrEngine.compute(d, 1.0);
+            if (r1 == null) {
+                lblTdr.setText("Мало точек для TDR");
+                return;
+            }
+            double electrical = r1.distances[peakIndexBeyond(r1, 0.3)];
+            if (electrical < 0.05) {
+                lblTdr.setText("Пик отражения не найден — проверьте подключение кабеля");
+                return;
+            }
+            vf = Math.max(0.01, Math.min(1.0, len / electrical));
+            tfVf.setText(String.format(Locale.US, "%.3f", vf));
+            vfNote = String.format(Locale.US,
+                    "VF определён по длине %.2f м: электрическая длина %.2f м, VF = %.3f. ",
+                    len, electrical, vf);
+        } else {
+            try {
+                vf = Double.parseDouble(tfVf.getText().replace(',', '.').trim());
+                if (vf <= 0 || vf > 1) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                lblTdr.setText("VF: число от 0 до 1 (или укажите длину кабеля в метрах)");
+                return;
+            }
+            vfNote = "";
         }
+
+        // --- шаг 2: итоговый расчёт с найденным VF ---
         TdrEngine.Result r = TdrEngine.compute(d, vf);
         if (r == null) {
             lblTdr.setText("Мало точек для TDR");
@@ -562,8 +657,8 @@ public class App extends Application {
 
         double peak = r.distances[peakIndexBeyond(r, 0.3)];
         lblTdr.setText(String.format(Locale.US,
-                "TDR: главный пик отражения на %.2f м (VF %.2f, кабель «%s»). Пик на 0 м — отражение от входа.",
-                peak, r.velocityFactor, cbCable.getValue()));
+                "%sTDR: главный пик отражения на %.2f м (VF %.2f, кабель «%s»). Пик на 0 м — отражение от входа.",
+                vfNote, peak, r.velocityFactor, cbCable.getValue()));
     }
 
     /** Индекс максимума после расстояния minMeters — чтобы не «пикать» на входе кабеля. */
@@ -575,6 +670,18 @@ public class App extends Application {
             if (r.magnitude[k] > best) { best = r.magnitude[k]; idx = k; }
         }
         return idx;
+    }
+
+    /** Длина кабеля из поля; null — если не задана или некорректна. */
+    private Double parseLen() {
+        String s = tfLen.getText();
+        if (s == null || s.isBlank()) return null;
+        try {
+            double v = Double.parseDouble(s.replace(',', '.').trim());
+            return v > 0 && v <= 1000 ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // ================= TDR-профили =================
@@ -609,7 +716,6 @@ public class App extends Application {
             tfStop.setText(String.format(Locale.US, "%.6f", p.stopHz / 1e6));
             cbPoints.getSelectionModel().select(Integer.valueOf(p.points));
             tfVf.setText(String.valueOf(p.vf));
-            // пин «Свой коэффициент…» не нужен — просто выставляем VF вручную
             SweepData d = SweepData.build(p.startHz, p.stopHz, p.points, p.s11, null);
             markerFreq = null;
             show(d);
@@ -647,7 +753,6 @@ public class App extends Application {
         t.setDaemon(true);
         t.start();
     }
-
 
     // ================= сохранение Touchstone =================
 
